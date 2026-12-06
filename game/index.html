@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Pip and the Clockwork Lighthouse</title>
+<style>
+  :root {
+    --parchment: #f3e3c0;
+    --ink: #2b2118;
+    --wood: #4a3220;
+    --gold: #ffcf5c;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0c1024; }
+  body { font-family: Georgia, 'Times New Roman', serif; }
+
+  /* The whole game is one fixed 1280x720 stage, scaled to fit the window. */
+  #stage {
+    position: absolute; left: 50%; top: 50%;
+    width: 1280px; height: 720px;
+    transform-origin: center center;
+    background: #0c1024; overflow: hidden;
+    box-shadow: 0 0 60px rgba(0,0,0,.8);
+  }
+  #scene { position: absolute; inset: 0; width: 1280px; height: 720px; display: block; }
+
+  /* Hotspots: glowing rings with a label chip, always visible. */
+  .hotspot {
+    position: absolute; transform: translate(-50%, -50%);
+    width: 74px; height: 74px; border-radius: 50%;
+    border: 3px solid rgba(255, 207, 92, .95);
+    background: rgba(20, 16, 40, .25);
+    cursor: pointer; padding: 0;
+    box-shadow: 0 0 0 0 rgba(255, 207, 92, .55), inset 0 0 18px rgba(255, 207, 92, .35);
+    animation: pulse 2.2s ease-in-out infinite;
+    transition: transform .12s ease, background .12s ease;
+  }
+  .hotspot:hover, .hotspot:focus-visible { transform: translate(-50%, -50%) scale(1.14); background: rgba(255, 207, 92, .30); outline: none; }
+  .hotspot:focus-visible { box-shadow: 0 0 0 4px #fff, 0 0 22px rgba(255, 207, 92, .9); }
+  .hotspot::after {
+    content: ""; position: absolute; inset: 22px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,255,255,.95), rgba(255,207,92,.7) 60%, transparent 75%);
+  }
+  .hotspot .tag {
+    position: absolute; top: 78px; left: 50%; transform: translateX(-50%);
+    white-space: nowrap; font-size: 15px; font-weight: bold; color: #fff8e6;
+    background: rgba(20, 14, 40, .82); border: 1px solid rgba(255, 207, 92, .8);
+    border-radius: 999px; padding: 3px 12px; pointer-events: none;
+    text-shadow: 0 1px 2px #000;
+  }
+  .hotspot.used { opacity: .35; animation: none; }
+  .hotspot.used .tag { text-decoration: line-through; }
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(255, 207, 92, .45), inset 0 0 18px rgba(255, 207, 92, .35); }
+    50% { box-shadow: 0 0 0 14px rgba(255, 207, 92, 0), inset 0 0 26px rgba(255, 207, 92, .55); }
+  }
+
+  /* Dialogue bar across the bottom of the scene. */
+  #dialogue {
+    position: absolute; left: 24px; right: 24px; bottom: 100px;
+    min-height: 78px; padding: 10px 20px 8px;
+    background: linear-gradient(180deg, rgba(243, 227, 192, .97), rgba(232, 208, 164, .97));
+    border: 3px solid #6b4a26; border-radius: 12px;
+    box-shadow: 0 6px 24px rgba(0,0,0,.55);
+    color: var(--ink);
+  }
+  #dialogue.hidden { display: none; }
+  #speaker { font-size: 15px; font-weight: bold; letter-spacing: .12em; text-transform: uppercase; color: #7a4a12; }
+  #line { font-size: 21px; line-height: 1.35; margin-top: 2px; }
+  #hint { font-size: 13px; color: #6b5a44; margin-top: 4px; font-style: italic; }
+  #dialogue .continue {
+    position: absolute; right: 14px; bottom: 8px; font-size: 13px; color: #7a4a12;
+    animation: blink 1.4s steps(2) infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* Inventory strip along the very bottom. */
+  #inventory {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 92px;
+    display: flex; align-items: center; gap: 14px; padding: 0 24px;
+    background: linear-gradient(180deg, #5a3d24, #3c2716);
+    border-top: 3px solid #2a1a0e;
+    color: #f3e3c0;
+  }
+  #inventory .label { font-size: 15px; letter-spacing: .18em; text-transform: uppercase; color: var(--gold); }
+  .slot {
+    width: 66px; height: 66px; border-radius: 10px;
+    border: 2px dashed rgba(243, 227, 192, .45);
+    background: rgba(0, 0, 0, .35);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    cursor: pointer; padding: 0; color: #f3e3c0;
+  }
+  .slot.filled { border-style: solid; border-color: var(--gold); background: rgba(255, 207, 92, .14); }
+  .slot.selected { outline: 3px solid #fff; background: rgba(255, 207, 92, .32); }
+  .slot svg { width: 34px; height: 34px; }
+  .slot .name { font-size: 11px; margin-top: 1px; }
+  .slot .empty { font-size: 22px; color: rgba(243, 227, 192, .35); }
+  #objective {
+    margin-left: auto; text-align: right; font-size: 15px; line-height: 1.4; color: #ffe9b0;
+    max-width: 430px;
+  }
+  #objective b { color: var(--gold); }
+
+  /* Title banner and win overlay. */
+  #title {
+    position: absolute; top: 12px; left: 26px;
+    font-size: 28px; font-weight: bold; letter-spacing: .06em; color: #fff3d0;
+    text-shadow: 0 2px 0 #7a4a12, 0 4px 14px rgba(0,0,0,.8);
+    pointer-events: none; white-space: nowrap; text-align: left;
+  }
+  #title small { display: block; font-size: 13px; letter-spacing: .28em; color: var(--gold); }
+  #win {
+    position: absolute; inset: 0; display: none;
+    align-items: center; justify-content: center; flex-direction: column;
+    background: radial-gradient(ellipse at 50% 30%, rgba(255, 214, 110, .55), rgba(10, 8, 30, .55) 70%);
+    text-align: center; color: #fff3d0;
+  }
+  #win.show { display: flex; }
+  #win h1 { font-size: 54px; margin: 0; text-shadow: 0 3px 0 #7a4a12, 0 8px 30px rgba(0,0,0,.9); }
+  #win p { font-size: 22px; max-width: 640px; line-height: 1.5; text-shadow: 0 2px 8px #000; }
+  #win button {
+    font-family: inherit; font-size: 20px; font-weight: bold; cursor: pointer;
+    color: #2b2118; background: var(--gold); border: 3px solid #7a4a12; border-radius: 12px;
+    padding: 10px 26px; margin-top: 8px;
+  }
+  #win button:hover { background: #ffe08a; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="scene" width="1280" height="720" aria-label="Pip and the Clockwork Lighthouse: a point and click adventure on a cliff at dusk"></canvas>
+  <div id="title">PIP AND THE CLOCKWORK LIGHTHOUSE<small>A POINT &amp; CLICK ADVENTURE</small></div>
+  <div id="hotspots"></div>
+
+  <div id="dialogue">
+    <div id="speaker">Marlow</div>
+    <div id="line"></div>
+    <div id="hint"></div>
+    <span class="continue">click to continue ▸</span>
+  </div>
+
+  <div id="inventory" role="group" aria-label="Inventory">
+    <span class="label">Satchel</span>
+    <button class="slot" id="slot-key" data-item="key" aria-label="Brass Key slot"><span class="empty">?</span></button>
+    <button class="slot" id="slot-oil" data-item="oil" aria-label="Oil Can slot"><span class="empty">?</span></button>
+    <div id="objective"></div>
+  </div>
+
+  <div id="win">
+    <h1>The Light Is Lit!</h1>
+    <p id="win-text">The great lamp turns, its beam sweeping the dark sea. Out on the water, the ships turn toward home — and Pip, keeper's apprentice, grins in the golden light.</p>
+    <button id="again">Play again</button>
+  </div>
+
+  <p id="status" role="status" aria-live="polite"></p>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
